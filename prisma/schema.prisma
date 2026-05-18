@@ -1,0 +1,722 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+/// Defines different user classifications within the system
+/// - CUSTOMER: End users who use the service/application
+/// - EMPLOYEE: Internal staff with system administration capabilities  
+/// - ADMIN: System administrators with full access and control
+enum UserType {
+  CUSTOMER
+  EMPLOYEE
+  ADMIN
+}
+
+/// Token types for different authentication and authorization flows
+/// - ACCESS: Short-lived token for API access (~1 hour)
+/// - REFRESH: Long-lived token for obtaining new access tokens (~7 days)
+/// - RESET_PASSWORD: Single-use token for password reset flows
+/// - VERIFY_EMAIL: Single-use token for email verification
+enum TokenType {
+  ACCESS
+  REFRESH
+  RESET_PASSWORD
+  VERIFY_EMAIL
+}
+
+enum EmployeeResource {
+  OAUTH_CLIENTS
+  OAUTH_SCOPES
+  CLIENT_SCOPES
+  USERS
+  EMPLOYEE_ROLES
+  EMPLOYEE_PERMISSIONS
+  LICENSES
+  COMPANIES
+  USER_ROLES
+  USER_PERMISSIONS
+  COMPANY_USERS
+  TOKENS
+  COMPANY_TOKENS
+}
+
+enum UserResource {
+  OAUTH_SCOPES
+  CLIENT_SCOPES
+  USERS
+  EMPLOYEE_ROLES
+  EMPLOYEE_PERMISSIONS
+  LICENSES
+  COMPANIES
+  USER_ROLES
+  USER_PERMISSIONS
+  COMPANY_USERS
+  TOKENS
+  COMPANY_TOKENS
+}
+
+/// Resource action types for fine-grained permission control
+/// Based on CRUD operations and custom execution permissions
+enum ResourceAction {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+  EXECUTE
+}
+
+// ============================================================================
+// OAUTH & CLIENTS
+// ============================================================================
+
+/// OAuth Client - Represents a third-party application or internal service requesting access
+/// 
+/// Stores OAuth 2.0 client credentials and configuration. Each client can request specific
+/// scopes and is associated with one or more licenses. The clientSecret should be hashed
+/// in the application layer using bcrypt or similar.
+///
+/// Security Considerations:
+/// - clientSecret should NEVER be logged or transmitted over unencrypted channels
+/// - Consider implementing client credential rotation policies
+/// - Monitor failed authentication attempts for security threats
+/// - Use HTTPS only for all OAuth endpoints
+///
+/// Classification: INTERNAL - Managed by system administrators
+model OAuthClient {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientSecret String  @map("client_secret") // ⚠️ MUST be hashed in application layer before storage
+  name         String  @unique @db.VarChar(100)
+  description  String? @db.Text
+
+  // OAuth 2.0 configuration
+  grantTypes         String[] @default(["authorization_code", "refresh_token"]) @map("grant_types") @db.VarChar(100)
+  tokenExpiry        Int      @default(3600) @map("token_expiry") // Access token lifetime in seconds (1 hour)
+  refreshTokenExpiry Int      @default(604800) @map("refresh_token_expiry") // Refresh token lifetime in seconds (7 days)
+
+  // Rate limiting and security
+  rateLimit Int @default(1000) @map("rate_limit") // Requests per hour
+
+  // Timestamps for audit trails
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  scopes       ClientScope[]
+  licenses     License[]
+  redirectUris OAuthRedirectUri[] // Whitelisted URIs for OAuth redirects - validate strictly
+
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("oauth_clients")
+}
+
+model OAuthRedirectUri {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  name     String @db.VarChar(100)
+  uri      String @db.VarChar(2048)
+
+  client OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, uri])
+  @@unique([clientId, name])
+  @@map("oauth_redirect_uris")
+}
+
+/// OAuth Scope - Defines granular access permissions that clients can request
+/// 
+/// Scopes control what data and operations an OAuth client can access.
+/// Examples: "users:read", "licenses:write", "companies:delete"
+/// 
+/// Best Practice: Use reverse domain notation (e.g., "tally.users.read")
+/// for scope naming to prevent collisions and improve clarity.
+model OAuthScope {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String  @unique @db.Citext // Scope identifier (e.g., "users:read")
+  displayName String  @map("display_name") @db.VarChar(100) // Human-readable name
+  description String? @db.Text // Details about what this scope provides access to
+
+  // Timestamps
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  clients ClientScope[]
+
+  @@index([name])
+  @@map("oauth_scopes")
+}
+
+/// Junction table: OAuthClient -> OAuthScope (many-to-many relationship)
+/// 
+/// Tracks which scopes each OAuth client is permitted to request.
+/// Used during OAuth authorization to validate client scope requests.
+model ClientScope {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  scopeId  String @map("scope_id") @db.Uuid
+
+  // Timestamps
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  client OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  scope  OAuthScope  @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, scopeId]) // Prevent duplicate scope assignments
+  @@index([clientId])
+  @@index([scopeId])
+  @@map("client_scopes")
+}
+
+// ============================================================================
+// USERS & AUTHENTICATION
+// ============================================================================
+
+/// Central User - Universal user record across all tenants and systems
+/// 
+/// This is the primary user model shared across the entire platform.
+/// Each user has a unique email per type (CUSTOMER/EMPLOYEE/ADMIN).
+/// Passwords should be hashed using bcrypt in the application layer.
+/// 
+/// User Hierarchy:
+/// - createdBy: References the administrator who created this user
+/// - assignedTo: References the employee/admin responsible for this user
+/// 
+/// Email Verification Flow:
+/// 1. User registers → isEmailVerified = false
+/// 2. Verification email sent (VERIFY_EMAIL token created)
+/// 3. User clicks link → isEmailVerified = true, emailVerifiedAt = now()
+/// 
+/// ⚠️ Password Management:
+/// - Always hash passwords using bcrypt (min cost factor: 12)
+/// - Never store plaintext passwords
+/// - Track password changes for security audits
+model User {
+  id       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email    String   @db.Citext // Must be lowercase and trimmed
+  type     UserType
+  password String   @db.VarChar(255) // ⚠️ MUST be hashed using bcrypt in application layer
+
+  // Profile information
+  firstName String  @map("first_name") @db.VarChar(100)
+  lastName  String  @map("last_name") @db.VarChar(100)
+  avatar    String? @db.VarChar(2048) // URL to avatar image
+  phone     String? @db.VarChar(20) // Format: international E.164 (+1234567890)
+
+  // Account status and security
+  isEmailVerified   Boolean   @default(false) @map("is_email_verified") // Email verification status
+  emailVerifiedAt   DateTime? @map("email_verified_at") @db.Timestamptz(3) // When email was verified
+  passwordChangedAt DateTime? @map("password_changed_at") @db.Timestamptz(3) // For password history/expiry tracking
+  lastLoginAt       DateTime? @map("last_login_at") @db.Timestamptz(3) // For activity monitoring
+  lastLoginIp       String?   @map("last_login_ip") @db.Inet // For security audits and anomaly detection
+
+  // Relationships and audit trail
+  createdBy  String? @map("created_by") @db.Uuid // Admin who created this user
+  assignedTo String? @map("assigned_to") @db.Uuid // Employee/admin responsible for this user
+
+  // Timestamps
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  tokens           Token[]
+  createdUser      User?              @relation("CreatedUsers", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdUsers     User[]             @relation("CreatedUsers")
+  assignedUser     User?              @relation("AssignedUsers", fields: [assignedTo], references: [id], onDelete: SetNull)
+  assignedUsers    User[]             @relation("AssignedUsers")
+  createdLicenses  License[]          @relation("CreatedLicenses")
+  assignedLicenses License[]          @relation("AssignedLicenses")
+  adminLicenses    License[]          @relation("Admin")
+  companies        CompanyUser[]
+  employeeRoles    EmployeeUserRole[]
+  sessions         UserSession[]
+
+  @@unique([type, email]) // One email per user type
+  @@index([type, email])
+  @@index([email])
+  @@index([deletedAt])
+  @@index([createdAt])
+  @@index([lastLoginAt])
+  @@map("users")
+}
+
+// ============================================================================
+// ROLES & PERMISSIONS
+// ============================================================================
+
+/// Employee Role - System-wide roles for employees and administrators
+/// 
+/// Defines permissions at the global system level, not scoped to individual tenants.
+/// Examples: "Super Admin", "Support Agent", "Manager"
+/// 
+/// Attributes:
+/// - isSuper: Grants all permissions (use with caution)
+/// - isSystem: Marks roles created by the system (cannot be deleted)
+/// - isActive: Soft-delete via flag
+model EmployeeRole {
+  id      String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name    String  @unique @db.Citext
+  isSuper Boolean @default(false) @map("is_super") // Super role bypasses all permission checks
+
+  // Metadata
+  description String? @db.Text
+  isSystem    Boolean @default(false) @map("is_system") // System roles cannot be modified/deleted
+
+  // Timestamps
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  users       EmployeeUserRole[]
+  permissions EmployeeRolePermission[]
+
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("employee_roles")
+}
+
+/// Employee User Role - Junction table linking users to their system roles
+/// 
+/// Tracks role assignments for employees and administrators.
+/// Uses userId as primary key to enforce one role per employee.
+/// If multiple roles are needed, extend this model.
+model EmployeeUserRole {
+  userId String @id @map("user_id") @db.Uuid // One role per employee
+  roleId String @map("role_id") @db.Uuid
+
+  // Timestamps for audit trail
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role EmployeeRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@index([roleId])
+  @@map("employee_user_roles")
+}
+
+/// Employee Permission - Granular system permissions
+/// 
+/// Defines what operations employees/admins can perform.
+/// Structure: {resource}:{action}
+/// Examples: "users:create", "licenses:delete", "reports:execute"
+/// 
+/// Permissions are grouped for easier management and UI presentation.
+/// Examples: "user_management", "license_management", "system_admin"
+model EmployeePermission {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String           @unique @db.Citext // e.g., "users:create"
+  displayName String           @map("display_name") @db.VarChar(100) // Human-readable name
+  description String?          @db.Text // What this permission allows
+  resource    EmployeeResource // e.g., "users", "licenses", "reports"
+  action      ResourceAction // CREATE, READ, UPDATE, DELETE, EXECUTE
+
+  // Hierarchy - for grouping in UI
+  group String? @db.VarChar(100) // e.g., "User Management", "License Management"
+
+  // Timestamps
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  roles EmployeeRolePermission[]
+
+  @@index([resource, action])
+  @@index([group])
+  @@index([deletedAt])
+  @@map("employee_permissions")
+}
+
+/// Employee Role Permission - Junction linking roles to permissions
+/// 
+/// Composite primary key ensures each permission is assigned once per role.
+model EmployeeRolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  // Relationships
+  role       EmployeeRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission EmployeePermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("employee_role_permissions")
+}
+
+// ============================================================================
+// LICENSE & TENANCY MANAGEMENT
+// ============================================================================
+
+/// License - Tenant license with comprehensive quota and feature management
+/// 
+/// Represents a subscription/license for a customer. Each license is associated
+/// with one OAuth client and can contain multiple companies (for multi-company setups).
+/// 
+/// Schema Isolation:
+/// - schemaName: Dedicated PostgreSQL schema for this tenant's data
+/// - Enables complete data isolation and independent scaling
+/// - Format: "license_{licenseId}" (e.g., "license_cm1a2b3c4d5e6f7g8h9i0")
+/// 
+/// Quota Management:
+/// - restrictions: JSON object defining limits (users, companies, storage, etc.)
+/// - Example: {"maxUsers": 100, "maxCompanies": 5, "maxStorage": "1TB"}
+/// 
+/// Feature Flags:
+/// - enabledFeatures: String array of feature keys
+/// - customFeatures: JSON for complex feature configurations
+/// 
+/// License Lifecycle:
+/// - Active: Can use all enabled features
+/// - Suspended: Restricted access, cannot create new resources
+/// - Expired: validUntil < now() - consider disabling automatically
+model License {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name     String @unique @db.VarChar(100)
+  clientId String @map("client_id") @db.Uuid
+
+  // Authorization - who created and manages this license
+  createdBy  String  @map("created_by") @db.Uuid // User who created the license
+  assignedTo String? @map("assigned_to") @db.Uuid // User responsible for this license
+  adminId    String  @map("admin_id") @db.Uuid // Admin user with full control
+
+  // Status and lifecycle
+  isSuspended   Boolean   @default(false) @map("is_suspended") // License is temporarily disabled
+  suspendedAt   DateTime? @map("suspended_at") // When license was suspended
+  suspendReason String?   @map("suspended_reason") @db.Text // Why license was suspended
+
+  // Licensing and renewal
+  validUntil  DateTime  @map("valid_until") @db.Timestamptz(3) // When license expires
+  autoRenew   Boolean   @default(false) @map("auto_renew") // Automatically renew before expiry
+  renewalDate DateTime? @map("renewal_date") @db.Timestamptz(3) // When license will renew
+
+  // Multi-tenancy - database schema isolation
+  schemaName String @unique @map("schema_name") @db.VarChar(50) // PostgreSQL schema name for this tenant
+
+  // Quota management - JSON for flexible quota definition
+  restrictions Json @default("{\"maxUsers\":1, \"maxCompanies\":2}") @db.JsonB
+
+  // Feature control - for A/B testing and progressive rollout
+  enabledFeatures String[] @default([]) @map("enabled_features") @db.VarChar(100) // List of enabled feature keys
+  customFeatures  Json     @default("{}") @map("custom_features") @db.JsonB // Complex feature configs
+
+  // Audit trail
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  createdUser  User        @relation("CreatedLicenses", fields: [createdBy], references: [id], onDelete: Restrict)
+  assignedUser User?       @relation("AssignedLicenses", fields: [assignedTo], references: [id], onDelete: SetNull)
+  admin        User        @relation("Admin", fields: [adminId], references: [id], onDelete: Restrict)
+  client       OAuthClient @relation(fields: [clientId], references: [id])
+  companies    Company[]
+
+  @@index([createdBy])
+  @@index([validUntil])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("licenses")
+}
+
+/// Company - Tenant company within a license
+/// 
+/// Represents a company/organization within a license.
+/// Can have multiple companies under one license for enterprise multi-company setups.
+/// Each company can have its own set of users with company-scoped roles.
+model Company {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  licenseId String @map("license_id") @db.Uuid
+  name      String @db.Citext
+
+  // Audit trail
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  license License       @relation(fields: [licenseId], references: [id])
+  users   CompanyUser[]
+
+  @@unique([licenseId, name]) // One name per license
+  @@index([licenseId])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("companies")
+}
+
+/// User Role - Company-scoped roles
+/// 
+/// Roles that are specific to a company. Each company can define its own roles
+/// (e.g., "Manager", "Accountant", "Viewer") with custom permission sets.
+model UserRole {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String  @map("company_id") @db.Uuid
+  name      String  @db.Citext
+  isSuper   Boolean @default(false) @map("is_super") // Grant all permissions within this company
+
+  // Metadata
+  description String? @db.Text
+  isSystem    Boolean @default(false) @map("is_system") // Cannot be deleted if system role
+
+  // Timestamps
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  users       CompanyUser[]
+  permissions UserRolePermission[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@index([deletedAt])
+  @@map("user_roles")
+}
+
+/// User Permission - Company-scoped permissions
+/// 
+/// Granular permissions that can be assigned to company roles.
+/// Similar structure to EmployeePermission but for tenant-specific operations.
+model UserPermission {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String         @unique @db.Citext
+  displayName String         @map("display_name") @db.VarChar(100)
+  description String?        @db.Text
+  resource    UserResource
+  action      ResourceAction
+
+  // Hierarchy - for UI grouping
+  group String? @db.VarChar(100)
+
+  // Timestamps
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  permissions UserRolePermission[]
+
+  @@index([resource, action])
+  @@index([deletedAt])
+  @@map("user_permissions")
+}
+
+/// User Role Permission - Junction linking roles to permissions
+/// 
+/// Composite primary key ensures permissions are not duplicated for a role.
+model UserRolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  // Relationships
+  role       UserRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission UserPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("user_role_permissions")
+}
+
+/// Company User - User membership in a company with role assignment
+/// 
+/// Links users to companies and assigns company-scoped roles.
+/// Each company-user pair must have a unique role (composite key: companyId, userId).
+/// 
+/// Security Note:
+/// - password field allows company-specific password storage (separate from User.password)
+/// - Useful for company-specific authentication flows
+/// - Can be removed if using only central User.password
+model CompanyUser {
+  companyId String @map("company_id") @db.Uuid
+  userId    String @map("user_id") @db.Uuid
+  roleId    String @map("role_id") @db.Uuid
+  password  String @db.VarChar(255) // Company-specific password (optional, can be null)
+
+  // Activity tracking
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Relationships
+  company Company        @relation(fields: [companyId], references: [id])
+  user    User           @relation(fields: [userId], references: [id])
+  role    UserRole       @relation(fields: [roleId], references: [id])
+  tokens  CompanyToken[]
+
+  @@unique([companyId, userId]) // One role per company-user pair
+  @@index([userId])
+  @@index([roleId])
+  @@index([userId, roleId])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("company_users")
+}
+
+/// Token - Central user authentication tokens
+/// 
+/// Stores hashed tokens for authentication and authorization flows.
+/// NEVER store unhashed tokens - only hash values should be stored.
+/// 
+/// Token Lifecycle:
+/// 1. TOKEN ISSUED: issuedAt = now(), isRevoked = false
+/// 2. TOKEN USED: Compare expiresAt with current time
+/// 3. TOKEN EXPIRED: expiresAt < now() → treat as invalid
+/// 4. TOKEN REVOKED: isRevoked = true → cannot be reused
+/// 
+/// Security Best Practices:
+/// - Store only SHA-256 hash of token
+/// - Include ipAddress and userAgent for anomaly detection
+/// - Implement token rotation for refresh tokens
+/// - Log all revocation events for security audits
+/// - Set short expiry times for access tokens (1 hour)
+/// - Implement refresh token rotation on use
+model Token {
+  id     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String    @map("user_id") @db.Uuid
+  type   TokenType
+
+  tokenHash     String   @unique @map("token_hash") @db.Char(64) // SHA-256 hash of actual token
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(3) // When token expires
+  isRevoked     Boolean  @default(false) @map("is_revoked") // Manual revocation flag
+  revokedReason String?  @map("revoked_reason") @db.Text // Why token was revoked (e.g., "logout", "password_change")
+
+  // Token metadata
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Security tracking for anomaly detection
+  ipAddress String? @map("ip_address") @db.Inet // IP address when token was issued
+  userAgent String? @map("user_agent") @db.Text // User-Agent when token was issued
+
+  // Relationships
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userSessions UserSession[]
+
+  @@index([userId, type, isRevoked, expiresAt])
+  @@index([tokenHash])
+  @@index([expiresAt, isRevoked])
+  @@index([isRevoked])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("tokens")
+}
+
+/// Company Token - Company-scoped authentication tokens
+/// 
+/// Similar to Token but scoped to company-user relationships.
+/// Used when user is operating within a specific company context.
+/// 
+/// Composite Foreign Key:
+/// - References CompanyUser composite key (companyId, userId)
+/// - Ensures token is tied to specific company and user
+model CompanyToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String    @map("company_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      TokenType
+
+  tokenHash     String   @unique @map("token_hash") @db.Char(64)
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(3) // When token expires
+  isRevoked     Boolean  @default(false) @map("is_revoked") // Manual revocation flag
+  revokedReason String?  @map("revoked_reason") @db.Text // Why token was revoked (e.g., "logout", "password_change")
+
+  // Token metadata
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  // Security tracking for anomaly detection
+  ipAddress String? @map("ip_address") @db.Inet // IP address when token was issued
+  userAgent String? @map("user_agent") @db.Text // User-Agent when token was issued
+
+  // Relationships
+  user CompanyUser @relation(fields: [companyId, userId], references: [companyId, userId], onDelete: Cascade)
+
+  @@index([userId, type, isRevoked, expiresAt])
+  @@index([tokenHash])
+  @@index([expiresAt, isRevoked])
+  @@index([isRevoked])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("company_tokens")
+}
+
+// ============================================================================
+// SESSIONS & ACTIVITY TRACKING
+// ============================================================================
+
+/// User Session - Tracks active user sessions
+/// 
+/// Maintains information about each active user session for:
+/// - Activity monitoring and timeout management
+/// - Concurrent session limiting
+/// - Security anomaly detection
+/// - User activity history
+/// 
+/// Session Lifecycle:
+/// 1. User logs in → Session created with accessToken
+/// 2. User active → lastActivityAt updated on each request
+/// 3. Timeout or logout → Session ends (isActive = false, endedAt = now())
+model UserSession {
+  id      String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId  String  @map("user_id") @db.Uuid
+  tokenId String? @map("token_id") @db.Uuid
+
+  // Session timing
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastActivityAt DateTime  @default(now()) @map("last_activity_at") @db.Timestamptz(3)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  // Session status
+  endReason String? @map("end_reason") // "logout", "timeout", "revoked", etc.
+
+  // Device & location tracking
+  ipAddress  String? @map("ip_address") @db.Inet
+  userAgent  String? @map("user_agent") @db.Text
+  deviceName String? @map("device_name") @db.Text // User-agent parsed device name
+
+  // Relationships
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token Token? @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([createdAt])
+  @@index([endedAt])
+  @@map("user_sessions")
+}
