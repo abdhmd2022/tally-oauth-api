@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
 import { OauthClientService } from './oauth-client.service';
 import { CreateOauthClientDto } from './dto/create-oauth-client.dto';
 import { UpdateOauthClientDto } from './dto/update-oauth-client.dto';
@@ -23,7 +31,10 @@ export class OauthClientController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateOauthClientDto: UpdateOauthClientDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updateOauthClientDto: UpdateOauthClientDto,
+  ) {
     return this.oauthClientService.update(+id, updateOauthClientDto);
   }
 
