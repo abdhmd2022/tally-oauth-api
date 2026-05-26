@@ -1,10 +1,11 @@
+import { DescriptionSchema, DisplayNameSchema, NameSchema } from '@app/common';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
-export const CreateOauthScopeSchema = z.object({
-  name: z.string().min(3).max(100),
-  displayName: z.string().min(3).max(100),
-  description: z.string().max(250).nullable().optional(),
+export const OauthScopeCreateSchema = z.object({
+  name: NameSchema,
+  displayName: DisplayNameSchema,
+  description: DescriptionSchema,
 });
 
-export class CreateOauthScopeDto extends createZodDto(CreateOauthScopeSchema) {}
+export class OauthScopeCreateDto extends createZodDto(OauthScopeCreateSchema) {}

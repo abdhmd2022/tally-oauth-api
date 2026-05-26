@@ -5,10 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaBaseRepository } from './prisma-base.repository';
+import { Delegate } from '../prisma.type';
 
 @Injectable()
 export abstract class PrismaIdBaseRepository<
-  TDelegate,
+  TDelegate extends Delegate,
   TCreateDto,
   TUpdateDto,
 > extends PrismaBaseRepository<TDelegate, TCreateDto> {

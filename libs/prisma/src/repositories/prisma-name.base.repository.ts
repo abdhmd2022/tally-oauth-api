@@ -1,10 +1,11 @@
 import { Prisma, PrismaService } from '@app/prisma';
 import { Injectable, NotAcceptableException } from '@nestjs/common';
 import { PrismaIdBaseRepository } from './prisma-id-base.repository';
+import { Delegate } from '../prisma.type';
 
 @Injectable()
 export abstract class PrismaNameBaseRepository<
-  TDelegate,
+  TDelegate extends Delegate,
   TCreateDto,
   TUpdateDto,
 > extends PrismaIdBaseRepository<TDelegate, TCreateDto, TUpdateDto> {

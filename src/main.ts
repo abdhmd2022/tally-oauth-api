@@ -6,9 +6,13 @@ import bodyParser from 'body-parser';
 import compression from 'compression';
 import { VersioningType } from '@nestjs/common';
 import { ZodValidationPipe } from 'nestjs-zod';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { OauthScopeModule } from './modules/oauth-scope/oauth-scope.module';
+import { AppConfigService } from '@app/config';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const config = app.get(AppConfigService);
 
   app.useGlobalPipes(new ZodValidationPipe());
   app.enableVersioning({
@@ -48,7 +52,7 @@ async function bootstrap() {
 
   app.enableCors({
     origin: (origin, callback) => {
-      if (!origin /*|| corsOrigins.includes(origin)*/) {
+      if (!origin || config.app.corsOrigins.includes(origin)) {
         callback(null, true);
       } else {
         callback(new Error(`Origin '${origin}' not allowed by CORS`));
@@ -71,6 +75,32 @@ async function bootstrap() {
   app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
 
   app.use(compression());
+
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('Tally Api')
+    .setDescription('API for Tally')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+
+  const documentFactory = () =>
+    SwaggerModule.createDocument(app, swaggerConfig);
+
+  SwaggerModule.setup('docs', app, documentFactory);
+
+  const adminSwaggerConfig = new DocumentBuilder()
+    .setTitle('Tally Internal Api')
+    .setDescription('API for Tally internal')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+
+  const adminDocumentFactory = () =>
+    SwaggerModule.createDocument(app, adminSwaggerConfig, {
+      include: [OauthScopeModule],
+    });
+
+  SwaggerModule.setup('docs/admin', app, adminDocumentFactory);
 
   await app.listen(process.env.PORT ?? 3000);
 }

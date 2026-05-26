@@ -1,6 +1,6 @@
-import { CreateOauthScopeSchema } from './create-oauth-scope.dto';
+import { OauthScopeCreateSchema } from './create-oauth-scope.dto';
 import { createZodDto } from 'nestjs-zod';
 
-export const UpdateOauthScopeSchema = CreateOauthScopeSchema.partial();
+export const OauthScopeUpdateSchema = OauthScopeCreateSchema.partial();
 
-export class UpdateOauthScopeDto extends createZodDto(UpdateOauthScopeSchema) {}
+export class OauthScopeUpdateDto extends createZodDto(OauthScopeUpdateSchema) {}

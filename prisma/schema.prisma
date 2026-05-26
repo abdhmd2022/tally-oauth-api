@@ -98,7 +98,7 @@ enum ResourceAction {
 /// Classification: INTERNAL - Managed by system administrators
 model OAuthClient {
   id           String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  clientSecret String  @map("client_secret") // ⚠️ MUST be hashed in application layer before storage
+  clientSecret String  @map("client_secret") @db.VarChar(255) // ⚠️ MUST be hashed in application layer before storage
   name         String  @unique @db.VarChar(100)
   description  String? @db.Text
   isActive     Boolean @default(true)
@@ -147,8 +147,8 @@ model OAuthRedirectUri {
 /// for scope naming to prevent collisions and improve clarity.
 model OAuthScope {
   id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name        String  @unique @db.Citext // Scope identifier (e.g., "users:read")
-  displayName String  @map("display_name") @db.VarChar(100) // Human-readable name
+  name        String  @unique @db.Citext // max length 255, Scope identifier (e.g., "users:read")
+  displayName String  @map("display_name") @db.Citext //  max length 100, Human-readable name
   description String? @db.Text // Details about what this scope provides access to
 
   // Timestamps
@@ -211,19 +211,11 @@ model ClientScope {
 /// - Track password changes for security audits
 model User {
   id       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email    String   @db.Citext // Must be lowercase and trimmed
+  username String   @map("user_name") @db.Citext // max length 100
   type     UserType
   password String   @db.VarChar(255) // ⚠️ MUST be hashed using bcrypt in application layer
 
-  // Profile information
-  firstName String  @map("first_name") @db.VarChar(100)
-  lastName  String  @map("last_name") @db.VarChar(100)
-  avatar    String? @db.VarChar(2048) // URL to avatar image
-  phone     String? @db.VarChar(20) // Format: international E.164 (+1234567890)
-
   // Account status and security
-  isEmailVerified   Boolean   @default(false) @map("is_email_verified") // Email verification status
-  emailVerifiedAt   DateTime? @map("email_verified_at") @db.Timestamptz(3) // When email was verified
   passwordChangedAt DateTime? @map("password_changed_at") @db.Timestamptz(3) // For password history/expiry tracking
   lastLoginAt       DateTime? @map("last_login_at") @db.Timestamptz(3) // For activity monitoring
   lastLoginIp       String?   @map("last_login_ip") @db.Inet // For security audits and anomaly detection
@@ -250,14 +242,30 @@ model User {
   companies        CompanyUser[]
   employeeRoles    EmployeeUserRole[]
   sessions         UserSession[]
+  profile          Profile?
 
-  @@unique([type, email]) // One email per user type
-  @@index([type, email])
-  @@index([email])
+  @@unique([type, username]) // One email per user type
+  @@index([type, username])
+  @@index([username])
   @@index([isActive])
   @@index([createdAt])
   @@index([lastLoginAt])
   @@map("users")
+}
+
+model Profile {
+  userId    String  @id @db.Uuid
+  firstName String  @map("first_name") @db.VarChar(100)
+  lastName  String  @map("last_name") @db.VarChar(100)
+  avatar    String? @db.VarChar(2048) // URL to avatar image
+  phone     String? @db.VarChar(20) // Format: international E.164 (+1234567890)
+  email     String? @db.Citext // max length 320
+
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3) // When email was verified
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profile")
 }
 
 // ============================================================================
@@ -275,7 +283,7 @@ model User {
 /// - isActive: Soft-delete via flag
 model EmployeeRole {
   id      String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name    String  @unique @db.Citext
+  name    String  @unique @db.Citext // max length 100
   isSuper Boolean @default(false) @map("is_super") // Super role bypasses all permission checks
 
   // Metadata
@@ -327,7 +335,7 @@ model EmployeeUserRole {
 /// Examples: "user_management", "license_management", "system_admin"
 model EmployeePermission {
   id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name        String           @unique @db.Citext // e.g., "users:create"
+  name        String           @unique @db.Citext // max length 255 // e.g., "users:create"
   displayName String           @map("display_name") @db.VarChar(100) // Human-readable name
   description String?          @db.Text // What this permission allows
   resource    EmployeeResource // e.g., "users", "licenses", "reports"
@@ -449,7 +457,7 @@ model License {
 model Company {
   id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   licenseId String @map("license_id") @db.Uuid
-  name      String @db.Citext
+  name      String @db.Citext // max length 255
 
   // Audit trail
 
@@ -475,7 +483,7 @@ model Company {
 model UserRole {
   id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId String  @map("company_id") @db.Uuid
-  name      String  @db.Citext
+  name      String  @db.Citext // max length 100
   isSuper   Boolean @default(false) @map("is_super") // Grant all permissions within this company
 
   // Metadata
@@ -502,7 +510,7 @@ model UserRole {
 /// Similar structure to EmployeePermission but for tenant-specific operations.
 model UserPermission {
   id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name        String         @unique @db.Citext
+  name        String         @unique @db.Citext // max length 100
   displayName String         @map("display_name") @db.VarChar(100)
   description String?        @db.Text
   resource    UserResource
@@ -552,7 +560,7 @@ model CompanyUser {
   companyId String @map("company_id") @db.Uuid
   userId    String @map("user_id") @db.Uuid
   roleId    String @map("role_id") @db.Uuid
-  password  String @db.VarChar(255) // Company-specific password (optional, can be null)
+  password  String @db.VarChar(255)
 
   // Activity tracking
   lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)

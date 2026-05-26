@@ -52,16 +52,16 @@ CREATE TYPE "ResourceAction" AS ENUM ('CREATE', 'READ', 'UPDATE', 'DELETE', 'EXE
 -- CreateTable
 CREATE TABLE "oauth_clients" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
-    "client_secret" TEXT NOT NULL,
+    "client_secret" VARCHAR(255) NOT NULL,
     "name" VARCHAR(100) NOT NULL,
     "description" TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
     "grant_types" VARCHAR(100) [] DEFAULT ARRAY ['authorization_code', 'refresh_token'] :: VARCHAR(100) [],
     "token_expiry" INTEGER NOT NULL DEFAULT 3600,
     "refresh_token_expiry" INTEGER NOT NULL DEFAULT 604800,
     "rate_limit" INTEGER NOT NULL DEFAULT 1000,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "oauth_clients_pkey" PRIMARY KEY ("id")
 );
 
@@ -78,11 +78,10 @@ CREATE TABLE "oauth_redirect_uris" (
 CREATE TABLE "oauth_scopes" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
     "name" CITEXT NOT NULL,
-    "display_name" VARCHAR(100) NOT NULL,
+    "display_name" CITEXT NOT NULL,
     "description" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "oauth_scopes_pkey" PRIMARY KEY ("id")
 );
 
@@ -93,39 +92,40 @@ CREATE TABLE "client_scopes" (
     "scope_id" UUID NOT NULL,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "client_scopes_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
 CREATE TABLE "users" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
-    "email" CITEXT NOT NULL,
+    "user_name" CITEXT NOT NULL,
     "type" "UserType" NOT NULL,
     "password" VARCHAR(255) NOT NULL,
-    "first_name" VARCHAR(100) NOT NULL,
-    "last_name" VARCHAR(100) NOT NULL,
-    "avatar" VARCHAR(2048),
-    "phone" VARCHAR(20),
-    "is_email_verified" BOOLEAN NOT NULL DEFAULT false,
-    "email_verified_at" TIMESTAMPTZ(3),
     "password_changed_at" TIMESTAMPTZ(3),
     "last_login_at" TIMESTAMPTZ(3),
     "last_login_ip" INET,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
     "created_by" UUID,
     "assigned_to" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "users_pkey" PRIMARY KEY ("id")
 );
 
-CREATE INDEX idx_users_active ON users(id)
-WHERE
-    deleted_at IS NULL;
+-- CreateTable
+CREATE TABLE "profile" (
+    "userId" UUID NOT NULL,
+    "first_name" VARCHAR(100) NOT NULL,
+    "last_name" VARCHAR(100) NOT NULL,
+    "avatar" VARCHAR(2048),
+    "phone" VARCHAR(20),
+    "email" CITEXT,
+    "email_verified_at" TIMESTAMPTZ(3),
+    CONSTRAINT "profile_pkey" PRIMARY KEY ("userId")
+);
 
 ALTER TABLE
-    users
+    profile
 ADD
     CONSTRAINT chk_first_name_length CHECK (char_length(first_name) >= 2);
 
@@ -138,7 +138,6 @@ CREATE TABLE "employee_roles" (
     "is_system" BOOLEAN NOT NULL DEFAULT false,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "employee_roles_pkey" PRIMARY KEY ("id")
 );
 
@@ -148,7 +147,6 @@ CREATE TABLE "employee_user_roles" (
     "role_id" UUID NOT NULL,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "employee_user_roles_pkey" PRIMARY KEY ("user_id")
 );
 
@@ -163,7 +161,6 @@ CREATE TABLE "employee_permissions" (
     "group" VARCHAR(100),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "employee_permissions_pkey" PRIMARY KEY ("id")
 );
 
@@ -182,6 +179,7 @@ CREATE TABLE "licenses" (
     "created_by" UUID NOT NULL,
     "assigned_to" UUID,
     "admin_id" UUID NOT NULL,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
     "is_suspended" BOOLEAN NOT NULL DEFAULT false,
     "suspended_at" TIMESTAMP(3),
     "suspended_reason" TEXT,
@@ -194,13 +192,8 @@ CREATE TABLE "licenses" (
     "custom_features" JSONB NOT NULL DEFAULT '{}',
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "licenses_pkey" PRIMARY KEY ("id")
 );
-
-CREATE INDEX idx_licenses_active ON licenses(id)
-WHERE
-    deleted_at IS NULL;
 
 CREATE INDEX idx_license_restrictions ON licenses USING GIN (restrictions);
 
@@ -211,9 +204,9 @@ CREATE TABLE "companies" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
     "license_id" UUID NOT NULL,
     "name" CITEXT NOT NULL,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "companies_pkey" PRIMARY KEY ("id")
 );
 
@@ -227,7 +220,6 @@ CREATE TABLE "user_roles" (
     "is_system" BOOLEAN NOT NULL DEFAULT false,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "user_roles_pkey" PRIMARY KEY ("id")
 );
 
@@ -242,7 +234,6 @@ CREATE TABLE "user_permissions" (
     "group" VARCHAR(100),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     CONSTRAINT "user_permissions_pkey" PRIMARY KEY ("id")
 );
 
@@ -262,7 +253,7 @@ CREATE TABLE "company_users" (
     "last_login_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3)
+    "isActive" BOOLEAN NOT NULL DEFAULT true
 );
 
 -- CreateTable
@@ -276,16 +267,10 @@ CREATE TABLE "tokens" (
     "revoked_reason" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     "ip_address" INET,
     "user_agent" TEXT,
     CONSTRAINT "tokens_pkey" PRIMARY KEY ("id")
 );
-
-CREATE INDEX idx_tokens_valid ON tokens(user_id, type)
-WHERE
-    is_revoked = false
-    AND deleted_at IS NULL;
 
 ALTER TABLE
     tokens
@@ -304,16 +289,10 @@ CREATE TABLE "company_tokens" (
     "revoked_reason" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
-    "deleted_at" TIMESTAMPTZ(3),
     "ip_address" INET,
     "user_agent" TEXT,
     CONSTRAINT "company_tokens_pkey" PRIMARY KEY ("id")
 );
-
-CREATE INDEX idx_company_tokens_valid ON company_tokens(user_id, type)
-WHERE
-    is_revoked = false
-    AND deleted_at IS NULL;
 
 ALTER TABLE
     company_tokens
@@ -343,7 +322,7 @@ CREATE UNIQUE INDEX "oauth_clients_name_key" ON "oauth_clients"("name");
 CREATE INDEX "oauth_clients_created_at_idx" ON "oauth_clients"("created_at");
 
 -- CreateIndex
-CREATE INDEX "oauth_clients_deleted_at_idx" ON "oauth_clients"("deleted_at");
+CREATE INDEX "oauth_clients_isActive_idx" ON "oauth_clients"("isActive");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "oauth_redirect_uris_client_id_uri_key" ON "oauth_redirect_uris"("client_id", "uri");
@@ -367,13 +346,13 @@ CREATE INDEX "client_scopes_scope_id_idx" ON "client_scopes"("scope_id");
 CREATE UNIQUE INDEX "client_scopes_client_id_scope_id_key" ON "client_scopes"("client_id", "scope_id");
 
 -- CreateIndex
-CREATE INDEX "users_type_email_idx" ON "users"("type", "email");
+CREATE INDEX "users_type_user_name_idx" ON "users"("type", "user_name");
 
 -- CreateIndex
-CREATE INDEX "users_email_idx" ON "users"("email");
+CREATE INDEX "users_user_name_idx" ON "users"("user_name");
 
 -- CreateIndex
-CREATE INDEX "users_deleted_at_idx" ON "users"("deleted_at");
+CREATE INDEX "users_isActive_idx" ON "users"("isActive");
 
 -- CreateIndex
 CREATE INDEX "users_created_at_idx" ON "users"("created_at");
@@ -382,16 +361,13 @@ CREATE INDEX "users_created_at_idx" ON "users"("created_at");
 CREATE INDEX "users_last_login_at_idx" ON "users"("last_login_at");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "users_type_email_key" ON "users"("type", "email");
+CREATE UNIQUE INDEX "users_type_user_name_key" ON "users"("type", "user_name");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "employee_roles_name_key" ON "employee_roles"("name");
 
 -- CreateIndex
 CREATE INDEX "employee_roles_created_at_idx" ON "employee_roles"("created_at");
-
--- CreateIndex
-CREATE INDEX "employee_roles_deleted_at_idx" ON "employee_roles"("deleted_at");
 
 -- CreateIndex
 CREATE INDEX "employee_user_roles_role_id_idx" ON "employee_user_roles"("role_id");
@@ -404,9 +380,6 @@ CREATE INDEX "employee_permissions_resource_action_idx" ON "employee_permissions
 
 -- CreateIndex
 CREATE INDEX "employee_permissions_group_idx" ON "employee_permissions"("group");
-
--- CreateIndex
-CREATE INDEX "employee_permissions_deleted_at_idx" ON "employee_permissions"("deleted_at");
 
 -- CreateIndex
 CREATE INDEX "employee_role_permissions_permission_id_idx" ON "employee_role_permissions"("permission_id");
@@ -427,7 +400,7 @@ CREATE INDEX "licenses_valid_until_idx" ON "licenses"("valid_until");
 CREATE INDEX "licenses_created_at_idx" ON "licenses"("created_at");
 
 -- CreateIndex
-CREATE INDEX "licenses_deleted_at_idx" ON "licenses"("deleted_at");
+CREATE INDEX "licenses_isActive_idx" ON "licenses"("isActive");
 
 -- CreateIndex
 CREATE INDEX "companies_license_id_idx" ON "companies"("license_id");
@@ -436,16 +409,13 @@ CREATE INDEX "companies_license_id_idx" ON "companies"("license_id");
 CREATE INDEX "companies_created_at_idx" ON "companies"("created_at");
 
 -- CreateIndex
-CREATE INDEX "companies_deleted_at_idx" ON "companies"("deleted_at");
+CREATE INDEX "companies_isActive_idx" ON "companies"("isActive");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "companies_license_id_name_key" ON "companies"("license_id", "name");
 
 -- CreateIndex
 CREATE INDEX "user_roles_company_id_idx" ON "user_roles"("company_id");
-
--- CreateIndex
-CREATE INDEX "user_roles_deleted_at_idx" ON "user_roles"("deleted_at");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "user_roles_company_id_name_key" ON "user_roles"("company_id", "name");
@@ -455,9 +425,6 @@ CREATE UNIQUE INDEX "user_permissions_name_key" ON "user_permissions"("name");
 
 -- CreateIndex
 CREATE INDEX "user_permissions_resource_action_idx" ON "user_permissions"("resource", "action");
-
--- CreateIndex
-CREATE INDEX "user_permissions_deleted_at_idx" ON "user_permissions"("deleted_at");
 
 -- CreateIndex
 CREATE INDEX "user_role_permissions_permission_id_idx" ON "user_role_permissions"("permission_id");
@@ -475,7 +442,7 @@ CREATE INDEX "company_users_user_id_role_id_idx" ON "company_users"("user_id", "
 CREATE INDEX "company_users_created_at_idx" ON "company_users"("created_at");
 
 -- CreateIndex
-CREATE INDEX "company_users_deleted_at_idx" ON "company_users"("deleted_at");
+CREATE INDEX "company_users_isActive_idx" ON "company_users"("isActive");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "company_users_company_id_user_id_key" ON "company_users"("company_id", "user_id");
@@ -499,9 +466,6 @@ CREATE INDEX "tokens_is_revoked_idx" ON "tokens"("is_revoked");
 CREATE INDEX "tokens_created_at_idx" ON "tokens"("created_at");
 
 -- CreateIndex
-CREATE INDEX "tokens_deleted_at_idx" ON "tokens"("deleted_at");
-
--- CreateIndex
 CREATE UNIQUE INDEX "company_tokens_token_hash_key" ON "company_tokens"("token_hash");
 
 -- CreateIndex
@@ -518,9 +482,6 @@ CREATE INDEX "company_tokens_is_revoked_idx" ON "company_tokens"("is_revoked");
 
 -- CreateIndex
 CREATE INDEX "company_tokens_created_at_idx" ON "company_tokens"("created_at");
-
--- CreateIndex
-CREATE INDEX "company_tokens_deleted_at_idx" ON "company_tokens"("deleted_at");
 
 -- CreateIndex
 CREATE INDEX "user_sessions_user_id_expires_at_idx" ON "user_sessions"("user_id", "expires_at");
@@ -564,6 +525,12 @@ ADD
     CONSTRAINT "users_assigned_to_fkey" FOREIGN KEY ("assigned_to") REFERENCES "users"("id") ON DELETE
 SET
     NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE
+    "profile"
+ADD
+    CONSTRAINT "profile_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE
